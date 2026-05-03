@@ -1,0 +1,76 @@
+#include "DHT.h"
+#include <ESP32Servo.h>
+#include <OneWire.h>
+#include <DallasTemperature.h>
+
+// --- Pin Definitions ---
+#define PH_PIN        34    
+#define TURB_PIN      35    
+#define DHT_PIN       4     
+#define LED_PIN       2     
+#define SERVO_PIN     18    
+#define DS18B20_PIN   5     // New Pin for DS18B20
+
+// --- Settings ---
+#define DHTTYPE       DHT22 
+#define ADC_MAX       4095  
+#define V_REF         3.3   
+
+DHT dht(DHT_PIN, DHTTYPE);
+Servo myServo;
+
+// Setup for DS18B20
+OneWire oneWire(DS18B20_PIN);
+DallasTemperature waterTempSensor(&oneWire);
+
+void setup() {
+  Serial.begin(115200);
+  
+  dht.begin();
+  waterTempSensor.begin(); // Start the DS18B20
+  
+  ESP32PWM::allocateTimer(0);
+  ESP32PWM::allocateTimer(1);
+  myServo.setPeriodHertz(50);
+  myServo.attach(SERVO_PIN, 500, 2400);
+  
+  pinMode(LED_PIN, OUTPUT);
+  
+  Serial.println("System Initialized with Water Temp Sensor...");
+  myServo.write(0);
+}
+
+void loop() {
+  // 1. Read Environment (DHT22)
+  float h = dht.readHumidity();
+  float t = dht.readTemperature();
+
+  // 2. Read Water Temperature (DS18B20)
+  waterTempSensor.requestTemperatures(); 
+  float waterT = waterTempSensor.getTempCByIndex(0);
+
+  // 3. Read Sensors with 12-bit mapping
+  int phRaw = analogRead(PH_PIN);
+  float phValue = (phRaw / (float)ADC_MAX) * 14.0;
+
+  int turbRaw = analogRead(TURB_PIN);
+  float turbVoltage = (turbRaw / (float)ADC_MAX) * V_REF;
+
+  // --- Output to Serial ---
+  Serial.print("Air Temp: "); Serial.print(t);
+  Serial.print("C | Water Temp: "); Serial.print(waterT);
+  Serial.print("C | pH: "); Serial.print(phValue);
+  Serial.print(" | Turbidity V: "); Serial.println(turbVoltage);
+
+  // --- Logic Control ---
+  if (phValue < 6.5 || phValue > 8.5 || turbVoltage < 2.0 || waterT > 30.0) { 
+    digitalWrite(LED_PIN, HIGH);
+    myServo.write(90); 
+    Serial.println("!! WATER ALERT !!");
+  } else {
+    digitalWrite(LED_PIN, LOW);
+    myServo.write(0);
+  }
+
+  delay(2000); 
+}
